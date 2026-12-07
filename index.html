@@ -2322,10 +2322,11 @@ window.addEventListener('beforeunload', ()=>{ if(fileHandle) writeFile(); });
       const j = await res.json();
       const items = Array.isArray(j) ? j : j.items;
       if(Array.isArray(items) && items.length){
-        const before = DATA.length;
+        const sig = ()=> DATA.map(d=>d.id+':'+(d.updatedAt||d.createdAt||0)).sort().join('|');
+        const before = sig();
         TOMB = mergeTomb(j.deleted || [], TOMB);
         DATA = applyTomb(mergeItems(items, DATA));
-        if(DATA.length !== before){ await store.set(DATA); await store.setTomb(TOMB); renderAll(); }
+        if(sig() !== before){ await store.set(DATA); await store.setTomb(TOMB); renderAll(); }   // 새 이슈뿐 아니라 수정된 이슈도 바로 반영
       }
     }
   }catch(e){}
