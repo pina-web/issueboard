@@ -493,6 +493,7 @@
 .sharebar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;border-radius:12px;padding:12px 16px;margin-top:18px;font-size:14px;line-height:1.6}
 .sharebar.warn{background:#FFF7E8;border:1px solid #F0DCB4;color:#7A5A1E}
 .sharebar.ok{background:#EDF7F3;border:1px solid #BEE2D3;color:#1C5F46}
+.sharebar.warn{background:#fdf7f0;border-color:#e8d9c3;color:#8a6a3a}
 .sharebar.bad{background:#FDF0F0;border:1px solid #F0C9C9;color:#8C2626}
 .sharebar b{font-weight:800}
 .sharebar .sp{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
@@ -592,6 +593,7 @@ window.arteNavSet();
 
 <div class="wrap">
   <div class="sharebar" id="shareBar" hidden></div>
+  <div class="sharebar" id="restoreBar" hidden></div>
   <nav class="tabs" role="tablist">
     <button class="tab" role="tab" data-tab="dash" aria-selected="true">대시보드</button>
     <button class="tab" role="tab" data-tab="add">이슈 등록</button>
@@ -826,6 +828,30 @@ async function removeItems(ids){
   TOMB = mergeTomb(TOMB, [...set].map(id=>({id, at:now})));
   DATA = DATA.filter(d=> !set.has(d.id));
   await store.setTomb(TOMB);
+}
+
+/* ── 공통 자료(data.json)에 있는데 이 PC에서 지워 둔 항목 되살리기 ── */
+let BASE = [];
+function hiddenBase(){
+  const have = new Set(DATA.map(d=>d.id));
+  return BASE.filter(b=> b && b.id && !have.has(b.id));
+}
+function renderRestore(){
+  const el = $('#restoreBar'); if(!el) return;
+  const miss = hiddenBase();
+  if(!miss.length){ el.hidden = true; return; }
+  el.hidden = false; el.className = 'sharebar warn';
+  const names = miss.slice(0,3).map(m=>esc(m.title||m.id)).join(' · ') + (miss.length>3 ? ` 외 ${miss.length-3}건` : '');
+  el.innerHTML = `<span>🗑️ 이 PC에서 지워 둔 공통 항목이 <b>${miss.length}건</b> 있습니다 — ${names}</span>
+    <span class="sp"><button id="rbAll">모두 되살리기</button></span>`;
+  $('#rbAll').onclick = async ()=>{
+    const ids = new Set(miss.map(m=>m.id));
+    TOMB = TOMB.filter(t=> !ids.has(t.id));
+    DATA = mergeItems(miss, DATA);
+    await store.set(DATA); await store.setTomb(TOMB);
+    renderAll(); renderRestore();
+    toast(`${ids.size}건을 되살렸습니다`);
+  };
 }
 
 /* 같은 id는 최근에 고친 쪽을 남기고 합친다 */
@@ -1687,7 +1713,7 @@ function renderSites(){
   }).join('') : `<div class="empty"><b>등록된 아파트가 없습니다</b>아파트명이 들어간 이슈만 여기에 표시됩니다. 이슈를 수정해 아파트를 넣어보세요.</div>`;
 }
 
-function renderAll(){ renderDash(); renderList(); renderSites(); }
+function renderAll(){ renderDash(); renderList(); renderSites(); try{ renderRestore(); }catch(e){} }
 
 /* ─────────── 초안 ─────────── */
 function renderDrafts(){
@@ -2324,9 +2350,16 @@ window.addEventListener('beforeunload', ()=>{ if(fileHandle) writeFile(); });
       if(Array.isArray(items) && items.length){
         const sig = ()=> DATA.map(d=>d.id+':'+(d.updatedAt||d.createdAt||0)).sort().join('|');
         const before = sig();
+        BASE = items;
         TOMB = mergeTomb(j.deleted || [], TOMB);
+        /* 공통 자료에 되살리기 시각이 적혀 있으면, 그 전에 지운 기록은 없앤다 */
+        if(j.reviveBefore){
+          const ids = new Set(items.map(it=>it.id));
+          TOMB = TOMB.filter(t=> !(ids.has(t.id) && (t.at||0) <= j.reviveBefore));
+        }
         DATA = applyTomb(mergeItems(items, DATA));
         if(sig() !== before){ await store.set(DATA); await store.setTomb(TOMB); renderAll(); }   // 새 이슈뿐 아니라 수정된 이슈도 바로 반영
+        renderRestore();
       }
     }
   }catch(e){}
